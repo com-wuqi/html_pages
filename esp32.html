@@ -1,0 +1,133 @@
+<!DOCTYPE HTML>
+<html>
+<head>
+    <title>ESP32 运动控制</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta charset="UTF-8">
+    <style>
+        body { font-family: Arial; text-align: center; margin: 0 auto; padding-top: 20px; }
+        .config-bar { margin-bottom: 20px; }
+        .config-bar input { padding: 8px; font-size: 16px; width: 180px; }
+        .config-bar button { padding: 8px 16px; font-size: 16px; }
+        .button { padding: 20px 30px; font-size: 24px; margin: 10px; width: 100px; }
+        .stop { background-color: #ff4444; color: white; }
+        .container { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; max-width: 400px; margin: auto; }
+        .status { margin-top: 20px; font-size: 18px; }
+        .connected { color: green; }
+        .disconnected { color: red; }
+    </style>
+</head>
+<body>
+    <h2>ESP32 方向控制</h2>
+    
+    <!-- 新增：IP 配置栏 -->
+    <div class="config-bar">
+        <input type="text" id="ipInput" placeholder="ESP32 IP 地址" value="">
+        <button onclick="connectToESP()">连接</button>
+        <span id="connStatus" class="disconnected">⚫ 未连接</span>
+    </div>
+
+    <!-- 原有控制按钮 -->
+    <div class="container">
+        <div></div>
+        <button class="button" id="forward" onclick="sendCommand('F')" >前</button>
+        <div></div>
+        <button class="button" id="left" onclick="sendCommand('L')" >左</button>
+        <button class="button stop" id="stop" onclick="sendCommand('S')">停</button>
+        <button class="button" id="right" onclick="sendCommand('R')" >右</button>
+        <div></div>
+        <button class="button" id="backward" onclick="sendCommand('B')" >后</button>
+        <div></div>
+    </div>
+    
+    <p class="status">运动状态: <span id="status">已停止</span></p>
+
+    <script>
+        var websocket = null;
+        var currentIP = "";
+        
+        // 页面加载时，尝试从 localStorage 读取上次保存的 IP
+        window.addEventListener('load', function() {
+            var savedIP = localStorage.getItem('esp32_ip');
+            if (savedIP) {
+                document.getElementById('ipInput').value = savedIP;
+            }
+            // 不自动连接，等待用户点击
+        });
+
+        // 连接函数
+        function connectToESP() {
+            var ip = document.getElementById('ipInput').value.trim();
+            if (!ip) {
+                alert('请输入 ESP32 的 IP 地址');
+                return;
+            }
+            
+            // 如果已有连接，先关闭
+            if (websocket) {
+                websocket.close();
+            }
+            
+            // 构建 WebSocket URL
+            var gateway = `ws://${ip}/ws`;
+            currentIP = ip;
+            
+            // 保存到 localStorage
+            localStorage.setItem('esp32_ip', ip);
+            
+            updateConnStatus('connecting', '🟡 连接中...');
+            
+            try {
+                websocket = new WebSocket(gateway);
+                
+                websocket.onopen = function() {
+                    console.log('WebSocket 连接成功');
+                    updateConnStatus('connected', '🟢 已连接');
+                };
+                
+                websocket.onclose = function() {
+                    console.log('WebSocket 断开');
+                    updateConnStatus('disconnected', '🔴 已断开');
+                    // 断开时停止电机（安全措施，UI 提示）
+                    document.getElementById('status').innerHTML = "已停止";
+                };
+                
+                websocket.onerror = function(err) {
+                    console.error('WebSocket 错误', err);
+                    updateConnStatus('disconnected', '🔴 连接失败');
+                };
+                
+                websocket.onmessage = function(evt) {
+                    var data = evt.data;
+                    if (data === "S") document.getElementById('status').innerHTML = "已停止";
+                    else if (data === "F") document.getElementById('status').innerHTML = "前进";
+                    else if (data === "B") document.getElementById('status').innerHTML = "后退";
+                    else if (data === "L") document.getElementById('status').innerHTML = "左转";
+                    else if (data === "R") document.getElementById('status').innerHTML = "右转";
+                };
+            } catch (e) {
+                updateConnStatus('disconnected', '🔴 连接异常');
+            }
+        }
+        
+        function updateConnStatus(state, text) {
+            var span = document.getElementById('connStatus');
+            span.innerHTML = text;
+            span.className = state === 'connected' ? 'connected' : 'disconnected';
+        }
+        
+        // 发送控制指令
+        function sendCommand(cmd) {
+            if (websocket && websocket.readyState === WebSocket.OPEN) {
+                websocket.send(cmd);
+            } else {
+                // 如果未连接，可以提示用户
+                alert('请先连接到 ESP32');
+            }
+        }
+        
+        // 可选：按下按钮时如果未连接，自动尝试连接？
+        // 这里选择不自动连接，而是提醒用户，保持逻辑清晰
+    </script>
+</body>
+</html>
